@@ -1,0 +1,357 @@
+-- [[ NEXUS ELITE V8 // APEX HUNTER ]] --
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- ==========================================
+-- CONFIGURATION & STATE
+-- ==========================================
+local Config = {
+    LockKey = Enum.KeyCode.X,
+    MenuKey = Enum.KeyCode.M,
+    Smoothness = 1.0, 
+    HitboxEnabled = false,
+    HitboxSize = 2,
+    SpeedEnabled = false,
+    SpeedAmount = 0,
+    ESP = false,
+    Tracers = false,
+    Spinbot = false,
+    CamUnlock = false,
+    HitSound = false, -- New Hitmarker feature
+    MenuOpen = true,
+    
+    -- Aesthetic State
+    AccentColor = Color3.fromRGB(0, 255, 200),
+    CurrentFont = Enum.Font.GothamBold,
+    VisualColor = Color3.fromRGB(0, 255, 200)
+}
+
+local UI_Elements = {Text = {}, Accents = {}}
+local Tabs = {}
+local EnemyHealthCache = {}
+
+-- ==========================================
+-- SOUND ENGINE
+-- ==========================================
+local HitSoundEffect = Instance.new("Sound", game:GetService("SoundService"))
+HitSoundEffect.SoundId = "rbxassetid://5633965659"
+HitSoundEffect.Volume = 2
+
+-- ==========================================
+-- THEME ENGINE
+-- ==========================================
+local function UpdateUIStyle()
+    for _, obj in pairs(UI_Elements.Text) do obj.Font = Config.CurrentFont end
+    for _, obj in pairs(UI_Elements.Accents) do 
+        if obj:IsA("Frame") then obj.BackgroundColor3 = Config.AccentColor 
+        elseif obj:IsA("TextLabel") or obj:IsA("TextButton") then obj.TextColor3 = Config.AccentColor 
+        elseif obj:IsA("UIStroke") then obj.Color = Config.AccentColor end
+    end
+end
+
+-- ==========================================
+-- UI CONSTRUCTION
+-- ==========================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "Nexus_Elite_V8"
+ScreenGui.ResetOnSpawn = false
+local success, coreGui = pcall(function() return game:GetService("CoreGui") end)
+ScreenGui.Parent = success and coreGui or LocalPlayer:WaitForChild("PlayerGui")
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 600, 0, 450)
+Main.Position = UDim2.new(0.5, -300, 0.5, -225)
+Main.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+Main.BorderSizePixel = 0
+Main.Visible = Config.MenuOpen
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+Instance.new("UIStroke", Main).Color = Color3.fromRGB(40, 40, 45)
+
+-- Right-Side Tabs
+local Sidebar = Instance.new("Frame", Main)
+Sidebar.Size = UDim2.new(0, 140, 1, 0)
+Sidebar.Position = UDim2.new(1, -140, 0, 0)
+Sidebar.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+Sidebar.BorderSizePixel = 0
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 12)
+
+local TabContainer = Instance.new("Frame", Sidebar)
+TabContainer.Size = UDim2.new(1, 0, 1, -80)
+TabContainer.Position = UDim2.new(0, 0, 0, 80)
+TabContainer.BackgroundTransparency = 1
+Instance.new("UIListLayout", TabContainer).Padding = UDim.new(0, 5)
+
+local Logo = Instance.new("TextLabel", Sidebar)
+Logo.Size = UDim2.new(1, 0, 0, 80)
+Logo.BackgroundTransparency = 1
+Logo.Text = "NEXUS V8"
+Logo.TextColor3 = Config.AccentColor
+Logo.TextSize = 22
+table.insert(UI_Elements.Text, Logo)
+table.insert(UI_Elements.Accents, Logo)
+
+-- Content Area
+local ContentFrame = Instance.new("Frame", Main)
+ContentFrame.Size = UDim2.new(1, -160, 1, -20)
+ContentFrame.Position = UDim2.new(0, 15, 0, 10)
+ContentFrame.BackgroundTransparency = 1
+
+local function CreatePage(name)
+    local Page = Instance.new("ScrollingFrame", ContentFrame)
+    Page.Size = UDim2.new(1, 0, 1, 0)
+    Page.BackgroundTransparency = 1
+    Page.Visible = (name == "PVP")
+    Page.CanvasSize = UDim2.new(0, 0, 1.5, 0)
+    Page.ScrollBarThickness = 0
+    Instance.new("UIListLayout", Page).Padding = UDim.new(0, 12)
+    Tabs[name] = Page
+    return Page
+end
+
+local PagePVP = CreatePage("PVP")
+local PageMovement = CreatePage("Movement")
+local PageVisual = CreatePage("Visual")
+local PageUI = CreatePage("UI")
+local PageOther = CreatePage("Other")
+
+-- ==========================================
+-- COMPONENT HELPERS
+-- ==========================================
+local function AddTab(name)
+    local Btn = Instance.new("TextButton", TabContainer)
+    Btn.Size = UDim2.new(1, -10, 0, 40)
+    Btn.Position = UDim2.new(0, 5, 0, 0)
+    Btn.BackgroundColor3 = Color3.fromRGB(22, 22, 28)
+    Btn.Text = name
+    Btn.TextColor3 = Color3.fromRGB(180, 180, 180)
+    Btn.TextSize = 14
+    Instance.new("UICorner", Btn).CornerRadius = UDim.new(0, 6)
+    table.insert(UI_Elements.Text, Btn)
+    Btn.MouseButton1Click:Connect(function()
+        for n, p in pairs(Tabs) do p.Visible = (n == name) end
+    end)
+end
+
+local function AddToggle(parent, text, callback)
+    local Frame = Instance.new("TextButton", parent)
+    Frame.Size = UDim2.new(1, -10, 0, 45)
+    Frame.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+    Frame.Text = "  " .. text
+    Frame.TextColor3 = Color3.fromRGB(160, 160, 160)
+    Frame.TextXAlignment = Enum.TextXAlignment.Left
+    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 8)
+    table.insert(UI_Elements.Text, Frame)
+
+    local Indicator = Instance.new("Frame", Frame)
+    Indicator.Size = UDim2.new(0, 6, 0, 25)
+    Indicator.Position = UDim2.new(1, -15, 0.5, -12)
+    Indicator.BackgroundColor3 = Color3.fromRGB(45, 45, 50)
+    Instance.new("UICorner", Indicator).CornerRadius = UDim.new(1, 0)
+
+    local enabled = false
+    Frame.MouseButton1Click:Connect(function()
+        enabled = not enabled
+        Indicator.BackgroundColor3 = enabled and Config.AccentColor or Color3.fromRGB(45, 45, 50)
+        if enabled then table.insert(UI_Elements.Accents, Indicator) end
+        callback(enabled)
+    end)
+end
+
+local function AddSlider(parent, text, min, max, default, callback)
+    local Lab = Instance.new("TextLabel", parent)
+    Lab.Size = UDim2.new(1, 0, 0, 20)
+    Lab.BackgroundTransparency = 1
+    Lab.Text = text .. ": " .. default
+    Lab.TextColor3 = Color3.fromRGB(200, 200, 200)
+    Lab.TextXAlignment = Enum.TextXAlignment.Left
+    table.insert(UI_Elements.Text, Lab)
+
+    local Back = Instance.new("Frame", parent)
+    Back.Size = UDim2.new(1, -10, 0, 8)
+    Back.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+    Instance.new("UICorner", Back)
+
+    local Fill = Instance.new("Frame", Back)
+    Fill.Size = UDim2.new((default-min)/(max-min), 0, 1, 0)
+    Fill.BackgroundColor3 = Config.AccentColor
+    Instance.new("UICorner", Fill)
+    table.insert(UI_Elements.Accents, Fill)
+
+    local Trigger = Instance.new("TextButton", Back)
+    Trigger.Size = UDim2.new(1, 0, 1, 0)
+    Trigger.BackgroundTransparency = 1
+    Trigger.Text = ""
+
+    local function update()
+        local p = math.clamp((UserInputService:GetMouseLocation().X - Back.AbsolutePosition.X) / Back.AbsoluteSize.X, 0, 1)
+        Fill.Size = UDim2.new(p, 0, 1, 0)
+        local val = min + (p * (max - min))
+        Lab.Text = string.format("%s: %.2f", text, val)
+        callback(val)
+    end
+    local drag = false
+    Trigger.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = true end end)
+    UserInputService.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then drag = false end end)
+    RunService.RenderStepped:Connect(function() if drag then update() end end)
+end
+
+-- ==========================================
+-- TAB CONTENT
+-- ==========================================
+AddTab("PVP"); AddTab("Movement"); AddTab("Visual"); AddTab("UI"); AddTab("Other")
+
+-- PVP
+AddSlider(PagePVP, "Aimbot Snap Smoothness", 0.1, 1, 1, function(v) Config.Smoothness = v end)
+AddToggle(PagePVP, "Hitbox Expander (God Mode)", function(v) Config.HitboxEnabled = v end)
+AddSlider(PagePVP, "Hitbox Radius", 1, 50, 2, function(v) Config.HitboxSize = v end)
+
+-- Movement
+AddToggle(PageMovement, "CFrame Speed Bypass", function(v) Config.SpeedEnabled = v end)
+AddSlider(PageMovement, "Movement Multiplier", 0, 10, 0, function(v) Config.SpeedAmount = v end)
+
+-- Visual
+AddToggle(PageVisual, "Chams Highlight", function(v) Config.ESP = v end)
+AddToggle(PageVisual, "Tactical Tracers", function(v) Config.Tracers = v end)
+AddToggle(PageVisual, "Sync Visuals with UI", function(v) Config.VisualColor = v and Config.AccentColor or Color3.fromRGB(255, 255, 255) end)
+
+-- UI Settings
+local function AddOption(parent, text, callback)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(1, -10, 0, 35)
+    b.BackgroundColor3 = Color3.fromRGB(28, 28, 33)
+    b.Text = text
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Instance.new("UICorner", b)
+    table.insert(UI_Elements.Text, b)
+    b.MouseButton1Click:Connect(callback)
+end
+
+local UI_Scroll = Instance.new("ScrollingFrame", PageUI)
+UI_Scroll.Size = UDim2.new(1, 0, 1, 0); UI_Scroll.BackgroundTransparency = 1; UI_Scroll.CanvasSize = UDim2.new(0,0,2.2,0)
+Instance.new("UIListLayout", UI_Scroll).Padding = UDim.new(0, 10)
+
+local fonts = {Enum.Font.GothamBold, Enum.Font.Roboto, Enum.Font.Code, Enum.Font.Ubuntu, Enum.Font.Arcade}
+local fNames = {"Gotham Bold", "Roboto", "Console", "Ubuntu", "Retro Arcade"}
+for i, f in pairs(fonts) do AddOption(UI_Scroll, "Font: "..fNames[i], function() Config.CurrentFont = f; UpdateUIStyle() end) end
+
+local colors = {Color3.fromRGB(0, 255, 200), Color3.fromRGB(255, 60, 60), Color3.fromRGB(60, 255, 60), Color3.fromRGB(255, 180, 0), Color3.fromRGB(180, 60, 255)}
+local cNames = {"Electric Cyan", "Crimson Red", "Acid Green", "Amber Gold", "Neon Purple"}
+for i, c in pairs(colors) do AddOption(UI_Scroll, "Theme: "..cNames[i], function() Config.AccentColor = c; UpdateUIStyle() end) end
+
+-- Other
+AddToggle(PageOther, "CS2 Style Hitsound", function(v) Config.HitSound = v end)
+AddToggle(PageOther, "Avatar Spinbot", function(v) Config.Spinbot = v end)
+AddToggle(PageOther, "Camera Zoom Bypass", function(v) Config.CamUnlock = v end)
+
+-- ==========================================
+-- CORE ENGINE V8
+-- ==========================================
+
+-- Hitmarker Logic
+RunService.Heartbeat:Connect(function()
+    if not Config.HitSound then return end
+    local isShooting = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+    
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character and p.Character:FindFirstChildOfClass("Humanoid") then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            local lastHealth = EnemyHealthCache[p.Name] or hum.Health
+            
+            if isShooting and hum.Health < lastHealth then
+                HitSoundEffect:Play()
+            end
+            EnemyHealthCache[p.Name] = hum.Health
+        end
+    end
+end)
+
+-- Hitbox Scaler (Passive)
+task.spawn(function()
+    while task.wait(0.4) do
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+                local h = p.Character.Head
+                if Config.HitboxEnabled then
+                    h.Size = Vector3.new(Config.HitboxSize, Config.HitboxSize, Config.HitboxSize)
+                    h.Transparency = 0.7; h.CanCollide = false; h.Massless = true
+                else
+                    h.Size = Vector3.new(1, 1, 1); h.Transparency = 0; h.CanCollide = true
+                end
+            end
+        end
+    end
+end)
+
+-- Movement & Visuals
+local Lines = {}
+RunService.RenderStepped:Connect(function()
+    if Config.SpeedEnabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local root = LocalPlayer.Character.HumanoidRootPart
+        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum and hum.MoveDirection.Magnitude > 0 then root.CFrame += (hum.MoveDirection * (Config.SpeedAmount / 4.2)) end
+    end
+
+    if Config.CamUnlock then LocalPlayer.CameraMaxZoomDistance = 100000 end
+    if Config.Spinbot and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        LocalPlayer.Character.HumanoidRootPart.CFrame *= CFrame.Angles(0, math.rad(75), 0)
+    end
+
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local e = p.Character:FindFirstChild("Nexus_ESP")
+            if Config.ESP then
+                if not e then e = Instance.new("Highlight", p.Character); e.Name = "Nexus_ESP" end
+                e.FillColor = Config.VisualColor
+            elseif e then e:Destroy() end
+
+            local root = p.Character:FindFirstChild("HumanoidRootPart")
+            if Config.Tracers and root then
+                local sPos, on = Camera:WorldToViewportPoint(root.Position)
+                local T = Lines[p.Name] or Drawing.new("Line")
+                Lines[p.Name] = T
+                T.Thickness = 1.5; T.Color = Config.VisualColor; T.Transparency = 0.7
+                if on then T.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2); T.To = Vector2.new(sPos.X, sPos.Y); T.Visible = true
+                else T.Visible = false end
+            elseif Lines[p.Name] then Lines[p.Name].Visible = false end
+        end
+    end
+end)
+
+-- Aimbot 
+local isHolding = false
+RunService.RenderStepped:Connect(function()
+    if isHolding then
+        local t, d = nil, math.huge
+        local m = UserInputService:GetMouseLocation()
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") and p.Character:FindFirstChildOfClass("Humanoid") and p.Character:FindFirstChildOfClass("Humanoid").Health > 0 then
+                local pos, on = Camera:WorldToViewportPoint(p.Character.Head.Position)
+                if on then
+                    local mag = (Vector2.new(pos.X, pos.Y) - m).Magnitude
+                    if mag < d then t = p.Character.Head; d = mag end
+                end
+            end
+        end
+        if t and mousemoverel then
+            local sPos = Camera:WorldToViewportPoint(t.Position)
+            local mPos = UserInputService:GetMouseLocation()
+            mousemoverel((sPos.X - mPos.X) * Config.Smoothness, (sPos.Y - mPos.Y) * Config.Smoothness)
+        end
+    end
+end)
+
+-- Master Input
+UserInputService.InputBegan:Connect(function(i, g)
+    if i.KeyCode == Config.MenuKey then Main.Visible = not Main.Visible end
+    if not g and i.KeyCode == Config.LockKey then isHolding = true end
+end)
+UserInputService.InputEnded:Connect(function(i) if i.KeyCode == Config.LockKey then isHolding = false end end)
+
+UpdateUIStyle()
